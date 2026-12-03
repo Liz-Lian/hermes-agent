@@ -1,4 +1,4 @@
-import { cleanup, render } from '@testing-library/react'
+import { cleanup, render, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { MarkdownTextContent } from './markdown-text'
@@ -75,5 +75,35 @@ describe('markdown prose renders tilde ranges and unknown tags literally', () =>
 
     expect(container.querySelectorAll('del, s').length).toBeGreaterThan(0)
     expect(container.textContent).toContain('deleted')
+  })
+})
+
+describe('streaming emphasis repair does not change settled markdown', () => {
+  it.each([
+    'A single * before a space remains literal.',
+    'A single *: before punctuation remains literal.',
+    'Run at 0 8 * * * each morning.'
+  ])('preserves the original settled prose: %s', text => {
+    const { container } = render(<MarkdownTextContent isRunning={false} text={text} />)
+
+    expect(container.textContent).toBe(text)
+    expect(container.querySelector('em')).toBeNull()
+  })
+
+  it('still renders intentional emphasis and leaves code span stars alone', () => {
+    const { container } = render(<MarkdownTextContent isRunning={false} text={'Keep *emphasis* and `0 8 * * *`.'} />)
+
+    expect(container.querySelector('em')?.textContent).toBe('emphasis')
+    expect(container.querySelector('code')?.textContent).toBe('0 8 * * *')
+  })
+
+  it('repairs incomplete emphasis while streaming but not once the message settles', async () => {
+    const text = 'This is *an incomplete span'
+    const { container, rerender } = render(<MarkdownTextContent isRunning text={text} />)
+
+    expect(container.querySelector('em')?.textContent).toBe('an incomplete span')
+    rerender(<MarkdownTextContent isRunning={false} text={text} />)
+    await waitFor(() => expect(container.textContent).toBe(text))
+    expect(container.querySelector('em')).toBeNull()
   })
 })

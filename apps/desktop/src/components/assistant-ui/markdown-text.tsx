@@ -117,16 +117,20 @@ function useCodePlugin(): CodePlugin | null {
 
 const REMARK_PLUGINS = [...Object.values(defaultRemarkPlugins), remarkTranscriptDirectives, remarkSoftBreaks]
 
-// Replaces Streamdown's `parseIncompleteMarkdown` (full-text remend per
-// flush) with a tail-bounded repair. Must stay module-scope so the prop
-// identity is stable across renders.
-function preprocessWithTailRepair(text: string): string {
+function preprocessForRender(text: string, repairTail: boolean): string {
   try {
-    return tailBoundedRemend(preprocessMarkdown(text))
+    const preprocessed = preprocessMarkdown(text)
+
+    return repairTail ? tailBoundedRemend(preprocessed) : preprocessed
   } catch {
     return text
   }
 }
+
+// Keep both callbacks stable. Only unfinished messages need remend; in a
+// settled message an unpaired Markdown delimiter can be ordinary prose.
+const preprocessStreamingMarkdown = (text: string) => preprocessForRender(text, true)
+const preprocessSettledMarkdown = (text: string) => preprocessForRender(text, false)
 
 function useOpenMediaFile(path: string) {
   const view = useSessionView()
@@ -885,17 +889,15 @@ function MarkdownTextSurface({
             containerProps={surfaceContainerProps}
             lineNumbers={false}
             mode="streaming"
-            // Incomplete-markdown repair runs in preprocessWithTailRepair on the
-            // full accumulated text; the built-in tail-bounded remend is disabled
-            // because a custom parseMarkdownIntoBlocksFn is supplied, and
-            // parseIncompleteMarkdown stays false to avoid a second full-text
-            // remend pass.
+            // Our streaming preprocessor does the tail repair. The built-in
+            // remend stays disabled so settled prose is never repaired and a
+            // streaming message is not repaired twice.
             parseIncompleteMarkdown={false}
             parseMarkdownIntoBlocksFn={
               isStreaming ? parseMarkdownIntoBlocksCached : parseSettledMarkdownIntoBlocksCached
             }
             plugins={plugins}
-            preprocess={preprocessWithTailRepair}
+            preprocess={isStreaming ? preprocessStreamingMarkdown : preprocessSettledMarkdown}
             remarkPlugins={REMARK_PLUGINS}
           />
         </TextMessagePartProvider>
